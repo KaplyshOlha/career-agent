@@ -10,9 +10,16 @@
     "context": "Mobile app team lacked visibility into weekly retention.",
     "action": "Built retention and acquisition dashboards and investigated which events drove week-1 churn.",
     "result_metric": "Identified onboarding step with the largest drop-off; team prioritised a redesign.",
-    "skills": ["Product Analytics", "SQL", "Dashboards", "Retention Analysis"],
+    "skills": [
+      "Product Analytics",
+      "SQL",
+      "Dashboards",
+      "Retention Analysis"
+    ],
     "raw_text": "Sample item for demo purposes.",
-    "source": "sample"
+    "source": "sample",
+    "pin": true,
+    "cv_bullet": "Built retention and acquisition dashboards and found what drove week-1 churn"
   },
   {
     "id": "ACM-02",
@@ -25,9 +32,33 @@
     "context": "A new onboarding flow had to be validated before full rollout.",
     "action": "Designed an A/B test: baseline conversion, minimum detectable effect and required sample size.",
     "result_metric": "Launch-ready experiment plan.",
-    "skills": ["A/B Testing", "Statistics", "Experiment Design"],
+    "skills": [
+      "A/B Testing",
+      "Statistics",
+      "Experiment Design"
+    ],
     "raw_text": "Sample item for demo purposes.",
     "source": "sample"
+  },
+  {
+    "type": "project",
+    "title": "House Price Prediction",
+    "role": "Solo",
+    "company": "University ML course (fictional)",
+    "period": "Oct 2025",
+    "domain": "tabular ML",
+    "id": "UNI-00",
+    "summary": true,
+    "context": "Course project.",
+    "action": "Project goal: predict house sale prices from listing features and explain the main price drivers.",
+    "result_metric": "",
+    "skills": [
+      "Machine Learning",
+      "Regression"
+    ],
+    "raw_text": "Fictional sample item.",
+    "source": "sample",
+    "cv_bullet": "Predicting house sale prices from listing features and explaining the price drivers"
   },
   {
     "id": "UNI-01",
@@ -40,7 +71,14 @@
     "context": "Predict house prices from 80 tabular features.",
     "action": "Did EDA and feature engineering; compared Random Forest, XGBoost and LightGBM with 5-fold cross-validation.",
     "result_metric": "Top 30% on the course leaderboard.",
-    "skills": ["Python", "pandas", "scikit-learn", "XGBoost", "LightGBM", "Feature Engineering"],
+    "skills": [
+      "Python",
+      "pandas",
+      "scikit-learn",
+      "XGBoost",
+      "LightGBM",
+      "Feature Engineering"
+    ],
     "raw_text": "Sample item for demo purposes.",
     "source": "sample"
   },
@@ -55,7 +93,13 @@
     "context": "Sales data needed a bronze/silver/gold pipeline for reporting.",
     "action": "Wrote PySpark transformations and SQL data-quality checks between layers on Databricks.",
     "result_metric": "",
-    "skills": ["Databricks", "PySpark", "SQL", "Delta Lake", "Data Quality"],
+    "skills": [
+      "Databricks",
+      "PySpark",
+      "SQL",
+      "Delta Lake",
+      "Data Quality"
+    ],
     "raw_text": "Sample item for demo purposes.",
     "source": "sample"
   },
@@ -70,9 +114,40 @@
     "context": "Dataset of failed payment transactions.",
     "action": "Segmented failures by bank, country and error code to find root causes; built a Tableau dashboard.",
     "result_metric": "2nd place.",
-    "skills": ["Python", "Tableau", "Root Cause Analysis", "Data Storytelling"],
+    "skills": [
+      "Python",
+      "Tableau",
+      "Root Cause Analysis",
+      "Data Storytelling"
+    ],
     "raw_text": "Sample item for demo purposes.",
     "source": "sample"
+  },
+  {
+    "id": "EDU-01",
+    "type": "education",
+    "title": "BSc in Computer Science",
+    "role": "Student",
+    "company": "Example University",
+    "period": "Sep 2023 – present",
+    "domain": "education",
+    "context": "",
+    "action": "Relevant coursework: Probability & Statistics, Machine Learning, Databases, Linear Algebra, Microeconomics.",
+    "result_metric": "",
+    "skills": [
+      "Statistics",
+      "Machine Learning",
+      "SQL"
+    ],
+    "raw_text": "Fictional sample item.",
+    "source": "sample",
+    "coursework": [
+      "Probability & Statistics",
+      "Machine Learning",
+      "Databases",
+      "Linear Algebra",
+      "Microeconomics"
+    ]
   },
   {
     "id": "SKL-01",
@@ -85,7 +160,14 @@
     "context": "",
     "action": "Python (pandas, scikit-learn), SQL, PySpark, Databricks, Tableau, Git. English B2.",
     "result_metric": "",
-    "skills": ["Python", "SQL", "PySpark", "Databricks", "Tableau", "Git"],
+    "skills": [
+      "Python",
+      "SQL",
+      "PySpark",
+      "Databricks",
+      "Tableau",
+      "Git"
+    ],
     "raw_text": "Sample item for demo purposes.",
     "source": "sample"
   }

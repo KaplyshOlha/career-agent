@@ -7,7 +7,14 @@ from .config import REAL_BANK_PATH, SAMPLE_BANK_PATH, table
 COLUMNS = [
     "id", "type", "title", "role", "company", "period", "domain",
     "context", "action", "result_metric", "skills", "raw_text", "source",
+    "cv_bullet", "pin", "summary", "coursework",
 ]
+LIST_COLUMNS = {"skills", "coursework"}
+BOOL_COLUMNS = {"pin", "summary"}
+
+
+def _default(c: str):
+    return [] if c in LIST_COLUMNS else False if c in BOOL_COLUMNS else ""
 
 
 def load_bank_json(prefer_real: bool = True) -> list[dict]:
@@ -17,7 +24,7 @@ def load_bank_json(prefer_real: bool = True) -> list[dict]:
     with open(path, encoding="utf-8") as f:
         items = json.load(f)
     print(f"Loaded {len(items)} items from {'REAL' if use_real else 'SAMPLE'} bank: {path}")
-    return [{c: item.get(c, [] if c == "skills" else "") for c in COLUMNS} for item in items]
+    return [{c: item.get(c, _default(c)) for c in COLUMNS} for item in items]
 
 
 def validate(items: list[dict]) -> None:
@@ -28,6 +35,13 @@ def validate(items: list[dict]) -> None:
     assert not dupes, f"Duplicate ids: {dupes}"
     missing = [i["id"] for i in items if not i["action"]]
     assert not missing, f"Items without action: {missing}"
+    # pin / summary items are inserted by code when the model skips them -> they need a ready bullet
+    no_bullet = [i["id"] for i in items if (i.get("pin") or i.get("summary")) and not i.get("cv_bullet")]
+    assert not no_bullet, f"pin/summary items need cv_bullet: {no_bullet}"
+    too_long = [i["id"] for i in items if len(i.get("cv_bullet") or "") > 90]
+    assert not too_long, f"cv_bullet longer than 90 chars (won't fit one line): {too_long}"
+    edu = [i for i in items if i["type"] == "education"]
+    assert all(i.get("coursework") for i in edu), "education items need a coursework list"
 
 
 def write_bank_table(spark, items: list[dict], name: str = "experience_bank") -> str:

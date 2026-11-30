@@ -22,9 +22,15 @@ def _as_list(v) -> list:
 
 
 def format_item(r: dict) -> str:
-    lines = [f"[{r['id']}] ({r.get('type', '')}) {r.get('title', '')} | "
-             f"{r.get('role', '')} @ {r.get('company', '')} | {r.get('period', '')}"]
+    flags = [f for f in ("summary", "pin") if r.get(f)]
+    lines = [f"[{r['id']}] ({r.get('type', '')}{', ' + ', '.join(flags) if flags else ''}) "
+             f"{r.get('title', '')} | {r.get('role', '')} @ {r.get('company', '')} | {r.get('period', '')}"]
     lines += [f"  {f}: {r[f]}" for f in PROMPT_FIELDS if r.get(f)]
+    if r.get("cv_bullet"):
+        lines.append(f"  approved_bullet: {r['cv_bullet']}")
+    courses = _as_list(r.get("coursework"))
+    if courses:
+        lines.append(f"  coursework: {'; '.join(courses)}")
     skills = _as_list(r.get("skills"))
     if skills:
         lines.append(f"  skills: {', '.join(skills)}")
@@ -44,8 +50,8 @@ def parse_json(text: str) -> dict:
     return json.loads(text[start:end + 1])
 
 
-MAX_BULLET_CHARS = 96    # one CV line at the template's font size (98 chars already wrapped)
-MIN_BULLET_CHARS = 70    # shorter bullets leave half the line empty
+MAX_BULLET_CHARS = 90    # one CV line in the template (96-97 chars already wrapped in EXPERIENCE)
+MIN_BULLET_CHARS = 65    # shorter bullets leave half the line empty
 MIN_REVIEW_VALUE = 3     # bullets the recruiter review scores below this are removed...
 MIN_TOTAL_BULLETS = 10   # ...but never below this many (a one-page CV needs ~10-13 bullets)
 NON_BULLET_TYPES = {"skills", "education"}
@@ -101,6 +107,8 @@ def validate_output(result: dict, bank_by_id: dict) -> list[str]:
             issues.append(f"[{rid}] bullet is {n} chars, longer than {MAX_BULLET_CHARS} (won't fit one CV line)")
         elif n < MIN_BULLET_CHARS:
             issues.append(f"[{rid}] bullet is {n} chars, shorter than {MIN_BULLET_CHARS} (leaves the line half empty)")
+    for c in result.get("coursework_rejected", []):
+        issues.append(f"Coursework {c!r} is not in the bank's course list - removed")
     return issues
 
 
@@ -128,6 +136,7 @@ def tailor_to_vacancy(vacancy_text: str, bank: list[dict], llm: str = "databrick
     ], model=model, temperature=0.2, max_tokens=4000))
 
     result["selected"] = _clean(result.get("selected", []), bank_by_id)
+    result["coursework"], result["coursework_rejected"] = _check_coursework(result.get("coursework"), bank)
 
     # Step 3: recruiter review - score each bullet's value for THIS vacancy, rewrite or drop weak ones.
     if review:
@@ -135,7 +144,11 @@ def tailor_to_vacancy(vacancy_text: str, bank: list[dict], llm: str = "databrick
             vacancy_text, req, result["selected"], bank_by_id, llm=llm, model=model)
 
     # Step 4: models often ignore length limits -> shorten over-long bullets in one extra call.
-    result["selected"] = shorten_bullets(result["selected"], llm=llm, model=model)
+    # Models can't count characters: retry once with the exact counts, then fall back to the
+    # owner-approved bullet of the item (if any). Whatever is still too long is flagged in issues.
+    for _ in range(2):
+        result["selected"] = shorten_bullets(result["selected"], llm=llm, model=model)
+    result["selected"] = [_fallback_to_approved(s, bank_by_id) for s in result["selected"]]
 
     result["selected"] = sorted(result["selected"], key=lambda x: -int(x.get("relevance", 0) or 0))
     return {"requirements": req, "result": result, "issues": validate_output(result, bank_by_id)}
@@ -147,7 +160,9 @@ def shorten_bullets(selected: list[dict], llm: str = "databricks", model: str | 
     long_idx = [i for i, s in enumerate(selected) if len(s.get("bullet", "")) > MAX_BULLET_CHARS]
     if not long_idx:
         return selected
-    payload = "\n".join(f"#{i}: {selected[i]['bullet']}" for i in long_idx)
+    payload = "\n".join(
+        f"#{i} ({len(selected[i]['bullet'])} chars, cut at least "
+        f"{len(selected[i]['bullet']) - MAX_BULLET_CHARS + 3}): {selected[i]['bullet']}" for i in long_idx)
     try:
         res = parse_json(chat(llm, [
             {"role": "system", "content": SHORTEN_SYSTEM},
@@ -167,6 +182,30 @@ def shorten_bullets(selected: list[dict], llm: str = "databricks", model: str | 
         if MIN_BULLET_CHARS <= len(new) <= MAX_BULLET_CHARS and _numbers(out[i]["bullet"]) <= _numbers(new):
             out[i] = {**out[i], "bullet": new, "shortened_from": out[i]["bullet"]}
     return out
+
+
+def _fallback_to_approved(s: dict, bank_by_id: dict) -> dict:
+    """A bullet that is still too long is replaced by the item's approved one-line bullet."""
+    approved = bank_by_id.get(s.get("id"), {}).get("cv_bullet")
+    if approved and len(s.get("bullet", "")) > MAX_BULLET_CHARS:
+        return {**s, "bullet": approved, "approved_fallback": True}
+    return s
+
+
+def _course_names(bank: list[dict]) -> list[str]:
+    return [c for r in bank if r.get("type") == "education" for c in _as_list(r.get("coursework"))]
+
+
+def _check_coursework(picked, bank: list[dict]) -> tuple[list[str], list[str]]:
+    """Keep only courses that exist in the bank (case-insensitive); fall back to bank order."""
+    allowed = {c.lower(): c for c in _course_names(bank)}
+    ok, bad = [], []
+    for c in _as_list(picked):
+        (ok.append(allowed[c.lower()]) if c.lower() in allowed and allowed[c.lower()] not in ok
+         else bad.append(c) if c.lower() not in allowed else None)
+    if not ok:
+        ok = list(allowed.values())
+    return ok, bad
 
 
 def _clean(selected: list[dict], bank_by_id: dict) -> list[dict]:
@@ -297,10 +336,10 @@ SECTION_BY_TYPE = {
     "leadership": "VOLUNTEERING", "volunteering": "VOLUNTEERING",
 }
 SECTION_ORDER = ["EXPERIENCE", "PROJECTS", "VOLUNTEERING"]
+MAX_BULLETS = {"EXPERIENCE": 3, "PROJECTS": 2, "VOLUNTEERING": 2}  # per entry
 MAX_SKILLS = 6
-
-
-MAX_SKILLS_LINE_CHARS = 100  # "Skills: a | b | c" must fit one CV line
+MAX_SKILLS_LINE_CHARS = 100        # "Skills: a | b | c" must fit one CV line
+MAX_COURSEWORK_LINE_CHARS = 110    # "Relevant coursework: a, b, c" must fit one CV line
 
 
 def _fit_skills(skills: list[str]) -> list[str]:
@@ -314,53 +353,100 @@ def _fit_skills(skills: list[str]) -> list[str]:
     return out
 
 
+def _fit_coursework(courses: list[str]) -> list[str]:
+    out = []
+    for c in courses:
+        if len("Relevant coursework: " + ", ".join(out + [c])) <= MAX_COURSEWORK_LINE_CHARS:
+            out.append(c)
+    return out
+
+
 def _entry_header(item: dict) -> str:
     if item.get("type") == "work":
         return f"{item.get('role', '')} | {item.get('title', '')}"
     return item.get("title", "")
 
 
+def _education(out: dict, bank: list[dict]) -> list[dict]:
+    """Education is ALWAYS in the CV; only the coursework line is tailored to the vacancy."""
+    picked = out["result"].get("coursework") or _course_names(bank)
+    edu = []
+    for r in bank:
+        if r.get("type") != "education":
+            continue
+        own = [c for c in picked if c in _as_list(r.get("coursework"))] or _as_list(r.get("coursework"))
+        edu.append({"header": f"{r.get('title', '')} | {r.get('company', '')}", "period": r.get("period", ""),
+                    "coursework": _fit_coursework(own), "ids": [r["id"]]})
+    return edu
+
+
 def build_cv_layout(out: dict, bank: list[dict], vacancy_text: str = "") -> dict:
     """Group selected bullets into CV entries (by item title) and sections.
 
-    Skills per entry come only from the cited items' own skill lists; skills mentioned
-    in the vacancy are ranked first.
+    Rules applied in code (not left to the LLM):
+    - every work entry is shown; education is always shown;
+    - in every shown entry, its "summary" item (what the project is about) goes first and its
+      "pin" items are always included, using their approved `cv_bullet` if the model skipped them;
+    - at most MAX_BULLETS[section] bullets per entry;
+    - skills per entry come only from the cited items' own skill lists, vacancy skills first.
     """
     bank_by_id = {r["id"]: r for r in bank}
     vac = vacancy_text.lower()
     entries: dict[str, dict] = {}
 
-    ranked = sorted(out["result"].get("selected", []),
-                    key=lambda x: (-int(x.get("value") or 0), -int(x.get("relevance") or 0)))
-    for s in ranked:
+    def entry_for(src: dict) -> dict:
+        return entries.setdefault(src.get("title", src["id"]), {
+            "section": SECTION_BY_TYPE[src["type"]], "header": _entry_header(src),
+            "period": src.get("period", ""), "_cands": [], "relevance": 0,
+        })
+
+    for s in out["result"].get("selected", []):
         src = bank_by_id.get(s.get("id"))
         if not src or SECTION_BY_TYPE.get(src.get("type")) is None:
             continue
-        key = src.get("title", s["id"])
-        e = entries.setdefault(key, {
-            "section": SECTION_BY_TYPE[src["type"]],
-            "header": _entry_header(src),
-            "period": src.get("period", ""),
-            "bullets": [], "ids": [], "_skills": [], "relevance": 0,
-        })
-        if len(e["bullets"]) >= 2:
-            continue
-        e["bullets"].append({"id": s["id"], "text": s.get("bullet", "")})
-        e["ids"].append(s["id"])
+        e = entry_for(src)
+        e["_cands"].append({**s})
         e["relevance"] = max(e["relevance"], int(s.get("relevance", 0) or 0))
-        for sk in _as_list(src.get("skills")):
-            if sk not in e["_skills"]:
-                e["_skills"].append(sk)
+
+    # Work entries are always present (fall back to approved bullets of pinned items).
+    for r in bank:
+        if r.get("type") == "work" and r.get("cv_bullet") and r.get("pin"):
+            entry_for(r)
+
+    for title, e in entries.items():
+        have = {c["id"] for c in e["_cands"]}
+        for r in bank:
+            if r.get("title") == title and (r.get("pin") or r.get("summary")) and r["id"] not in have \
+                    and r.get("cv_bullet") and SECTION_BY_TYPE.get(r.get("type")):
+                e["_cands"].append({"id": r["id"], "bullet": r["cv_bullet"], "relevance": 0, "auto_added": True})
+
+        def rank(c):
+            src = bank_by_id[c["id"]]
+            return (not src.get("summary"), not src.get("pin"),
+                    -int(c.get("value") or 0), -int(c.get("relevance") or 0))
+        cands = sorted(e.pop("_cands"), key=rank)[:MAX_BULLETS[e["section"]]]
+        e["bullets"] = [{"id": c["id"], "text": c.get("bullet", ""), **({"auto_added": True} if c.get("auto_added") else {})}
+                        for c in cands]
+        e["ids"] = [c["id"] for c in cands]
+        skills = []
+        for c in cands:
+            for sk in _as_list(bank_by_id[c["id"]].get("skills")):
+                if sk not in skills:
+                    skills.append(sk)
+        e["skills"] = _fit_skills(sorted(skills, key=lambda sk: sk.lower() not in vac))  # stable sort
 
     sections = {name: [] for name in SECTION_ORDER}
     for e in sorted(entries.values(), key=lambda x: -x["relevance"]):
-        skills = e.pop("_skills")
-        e["skills"] = _fit_skills(sorted(skills, key=lambda sk: sk.lower() not in vac))  # stable sort
-        sections[e["section"]].append(e)
+        if e["bullets"]:
+            sections[e["section"]].append(e)
 
+    layout_sections = {k: v for k, v in sections.items() if v}
+    edu = _education(out, bank)
+    if edu:
+        layout_sections["EDUCATION"] = edu
     return {
         "headline": out["requirements"].get("title", ""),
-        "sections": {k: v for k, v in sections.items() if v},
+        "sections": layout_sections,
         "drop": out["result"].get("drop", []),
         "gaps": out["result"].get("gaps", []),
         "issues": out["issues"],
@@ -374,7 +460,11 @@ def render_cv_text(layout: dict) -> str:
         lines.append(section)
         for e in entries:
             lines.append(f"{e['header']}    {e['period']}")
-            lines += [f"  • {b['text']}  [{b['id']}]" for b in e["bullets"]]
+            if section == "EDUCATION":
+                lines.append(f"  Relevant coursework: {', '.join(e['coursework'])}")
+                continue
+            lines += [f"  • {b['text']}  [{b['id']}{', approved' if b.get('auto_added') else ''}]"
+                      for b in e["bullets"]]
             lines.append(f"  Skills: {' | '.join(e['skills'])}")
         lines.append("")
     return "\n".join(lines)

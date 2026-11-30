@@ -34,15 +34,25 @@ HARD RULES
    it is a fact from the item, not an addition.
    Bad:  "Cleaned and joined three tables of TikTok data"
    Good: "Cleaned and joined 3 messy tables into a modelling dataset of 200,616 videos from 1,437 creators"
-6. LENGTH: each bullet is 80-95 characters, so it fills one full CV line. Never shorter than
-   75 or longer than 95 (longer bullets wrap to a second line). Past tense, action verb first, English, no trailing period.
-7. QUANTITY (one-page CV): 6-7 entries, 10-13 bullets in total.
-   Items with the same title form one CV entry. The most important entries for this vacancy
-   get 2 bullets, less important ones get 1. Never more than 2 bullets per entry.
+6. LENGTH: each bullet is 70-88 characters, so it fills ONE CV line. Never longer than 88
+   (longer bullets wrap to a second line) - one fact per bullet, cut details rather than squeeze.
+   Past tense, action verb first, English, no trailing period.
+7. QUANTITY (one-page CV): 6-7 entries, 11-14 bullets in total.
+   Items with the same title form one CV entry. Work entries get up to 3 bullets, other entries
+   up to 2; less important entries get 1.
    Never write bullets for items of type "skills" or "education".
-8. Work experience (type "work") is always kept: include at least one bullet from the work
+8. APPROVED BULLETS AND FLAGS. Some items carry flags and an "approved_bullet" written by the owner:
+   - "summary" items say what a project is and why it exists. When you use any item of that
+     project, ALSO include its summary item; it is the entry's first bullet.
+   - "pin" items must always be included when their entry is in the CV.
+   - reuse an approved_bullet word for word unless the vacancy clearly needs another angle on
+     the same facts; then rewrite it with the same facts.
+9. COURSEWORK. Education is always in the CV (added automatically). In "coursework" return the
+   3-5 courses from the education item's coursework list that are most relevant for this vacancy,
+   most relevant first, copied exactly as written there. Never invent a course.
+10. Work experience (type "work") is always kept: include at least one bullet from the work
    item that is most relevant to the vacancy, and never put work items in "drop".
-9. A requirement is a gap ONLY if no item gives evidence for it. Check every item first
+11. A requirement is a gap ONLY if no item gives evidence for it. Check every item first
    (e.g. datasets of 200K+ rows are evidence of working with large datasets). If evidence is
    partial, do not list it as a gap.
 
@@ -50,6 +60,7 @@ Return ONLY valid JSON:
 {"fit_summary": str (2 sentences),
  "fit_score": int (1-10),
  "selected": [{"id": str, "relevance": int (1-5), "matched_requirements": [str], "bullet": str}],
+ "coursework": [str],
  "drop": [{"id": str, "reason": str}],
  "gaps": [{"requirement": str, "note": str}]}
 "relevance" = importance of this bullet for the vacancy (5 = core requirement).
@@ -69,7 +80,8 @@ For every bullet decide:
 - "bullet": the final text (same as input for "keep").
 
 Rewrite rules: use ONLY facts from the bullet's source item (no new tools, numbers, outcomes);
-80-95 characters; past tense, action verb first; vacancy terminology only where truthful;
+70-88 characters (one CV line); keep a "summary" or "pin" item (never drop them); prefer the
+item's approved_bullet when it already serves the vacancy; past tense, action verb first; vacancy terminology only where truthful;
 keep the strongest concrete result/metric/scale of the item. Never drop the last bullet of a
 "work" item.
 
@@ -79,7 +91,8 @@ Return ONLY valid JSON:
 Return one object per input bullet, same "index"."""
 
 SHORTEN_SYSTEM = """You shorten CV bullets so each fits ONE line of a CV.
-For every bullet return a version of 75-95 characters that:
+Each input line shows the bullet's current length and how many characters to cut.
+For every bullet return a version of 70-88 characters that:
 - keeps every number, metric, tool name and the main result of the original;
 - adds nothing new; keeps past tense and the action verb first; no trailing period.
 Drop filler words, articles, and less important details first.

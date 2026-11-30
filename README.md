@@ -130,6 +130,17 @@ Schedule it: open the notebook → **Schedule** → daily (e.g. 08:00).
 - Recruiter review (3rd LLM call): every bullet is scored 1–5 for its value for THIS vacancy; weak bullets are rewritten from the same source item or dropped (work experience is never removed completely).
 - Post-check (`validate_output`): flags unknown ids, any number in a bullet that is absent from its source item, and bullets too short/long for one CV line.
 
+### Owner-controlled fields in the bank (fewer manual edits)
+
+| field | effect |
+|---|---|
+| `cv_bullet` | owner-approved one-line bullet (≤ 90 chars). The model reuses it; if a generated bullet is still too long after two shortening passes, it is replaced by this one. Copy your manual CV edits here so the next run starts from them. |
+| `pin: true` | always shown when its entry is in the CV (work entries are always in the CV). |
+| `summary: true` | "what this project is about" item; shown as the first bullet of its entry. |
+| `coursework: [...]` | (education items) the model picks 3–5 courses for the vacancy from this list only. Education is always rendered. |
+
+Layout rules enforced in code, not by the prompt: education always present, up to 3 bullets per work entry and 2 per project, pinned/summary items inserted with their `cv_bullet` when the model skips them.
+
 ## Roadmap
 
 - [x] 0. Egress test
