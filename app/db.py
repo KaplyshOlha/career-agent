@@ -12,6 +12,7 @@ from career_agent.config import default_prefs as config_default_prefs, table  # 
 BANK_TABLE = table("experience_bank")
 PREFS_TABLE = table("preferences")
 MATCHES_TABLE = table("matches")
+VACANCIES_TABLE = table("vacancies")
 
 
 def _connect():
@@ -89,12 +90,21 @@ def load_matches(user_email: str, limit: int = 100) -> list[dict] | None:
     None if the table doesn't exist yet / no access."""
     try:
         rows = query(
-            f"""SELECT score, title, company, location, source, reason, matched, gaps, url, published, scored_at
-                FROM {MATCHES_TABLE} WHERE user_email = :email
-                ORDER BY scored_at DESC, score DESC LIMIT {int(limit)}""",
+            f"""SELECT m.score, m.title, m.company, m.location, m.source, m.reason, m.matched, m.gaps,
+                       m.url, m.published, m.scored_at, v.description
+                FROM {MATCHES_TABLE} m LEFT JOIN {VACANCIES_TABLE} v ON v.url = m.url
+                WHERE m.user_email = :email
+                ORDER BY m.scored_at DESC, m.score DESC LIMIT {int(limit)}""",
             {"email": user_email})
     except Exception:
-        return None
+        try:  # vacancies table missing -> matches still work, just without the full text
+            rows = query(
+                f"""SELECT score, title, company, location, source, reason, matched, gaps, url, published, scored_at
+                    FROM {MATCHES_TABLE} WHERE user_email = :email
+                    ORDER BY scored_at DESC, score DESC LIMIT {int(limit)}""",
+                {"email": user_email})
+        except Exception:
+            return None
     for r in rows:
         r["matched"], r["gaps"] = as_list(r.get("matched")), as_list(r.get("gaps"))
         r["score"] = int(r.get("score") or 0)

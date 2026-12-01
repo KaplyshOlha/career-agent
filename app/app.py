@@ -2,7 +2,8 @@
 
 Tabs:
   • Paste vacancy — tailor the experience bank to a vacancy (same agent as notebooks/02_tailor_cv)
-  • New matches   — vacancies scored by the daily job (notebooks/04_find_vacancies)
+  • New matches   — vacancies scored by the daily job (notebooks/04_find_vacancies);
+                    "Tailor my CV" on a match opens Paste vacancy with its text filled in
   • Settings      — per-user job-search preferences, stored in workspace.career_agent.preferences
 """
 import json
@@ -51,11 +52,44 @@ prefs = st.session_state.prefs
 st.title("🧭 Career Agent")
 st.caption(f"Signed in as **{user}** · experience bank: `{db.BANK_TABLE}`")
 
-tab_vac, tab_matches, tab_settings = st.tabs(["📝 Paste vacancy", "🔔 New matches", "⚙️ Settings"])
+# st.tabs can't be switched from code, so pages are a horizontal radio bound to session_state:
+# the "Tailor my CV" button on a match sets the page and the vacancy text before the rerun.
+PAGE_VAC, PAGE_MATCHES, PAGE_SETTINGS = "📝 Paste vacancy", "🔔 New matches", "⚙️ Settings"
+st.session_state.setdefault("page", PAGE_VAC)
+page = st.radio("Page", [PAGE_VAC, PAGE_MATCHES, PAGE_SETTINGS], key="page",
+                horizontal=True, label_visibility="collapsed")
+st.divider()
+
+
+def open_in_tailor(m: dict) -> None:
+    """Button callback: put the match's vacancy into the Paste vacancy page and switch to it."""
+    head = " · ".join(x for x in [m.get("title"), m.get("company"), m.get("location")] if x)
+    body = (m.get("description") or "").strip() or (
+        "(Full text is not stored for this vacancy - paste it from the link.)")
+    st.session_state.vacancy_text = f"{head}\n{m.get('url', '')}\n\n{body}"
+    st.session_state.page = PAGE_VAC
+    st.session_state.pop("last", None)  # old result belongs to another vacancy
+
+
+def show_gaps(res: dict) -> None:
+    """What is missing for a 10/10 fit - shown right under the score, before the bullets."""
+    gaps = res.get("gaps") or []
+    score = res.get("fit_score", "?")
+    if not gaps:
+        st.success(f"Fit {score}/10 - no missing requirements found in your experience bank.")
+        return
+    with st.container(border=True):
+        st.markdown(f"#### ⚠️ What's missing for 10/10 (now {score}/10)")
+        for g in gaps:
+            note = f" — {g['note']}" if g.get("note") else ""
+            st.markdown(f"- **{g.get('requirement', '?')}**{note}")
+        st.caption("Not in your experience bank. If you do have this experience, add it to the bank "
+                   "and run the agent again; otherwise it's worth covering in a cover letter or learning.")
+
 
 # ------------------------------------------------------------------ Paste vacancy --
-with tab_vac:
-    vacancy = st.text_area("Vacancy text", height=260,
+if page == PAGE_VAC:
+    vacancy = st.text_area("Vacancy text", height=260, key="vacancy_text",
                            placeholder="Paste the full job description (any language)…")
     provider = prefs.get("llm_provider") or "databricks"
     model = prefs.get("llm_model") or PROVIDERS.get(provider, PROVIDERS["databricks"])["model"]
@@ -80,10 +114,11 @@ with tab_vac:
         c1.metric("Fit score", f"{res.get('fit_score', '?')}/10")
         c2.metric("Bullets", sum(len(e["bullets"]) for es in layout["sections"].values() for e in es))
         c3.metric("Validation issues", len(out["issues"]))
+        show_gaps(res)
 
         left, right = st.columns([3, 2])
         with left:
-            st.markdown(render_markdown(out, bank))
+            st.markdown(render_markdown(out, bank, show_gaps=False))
         with right:
             st.subheader("CV layout")
             st.caption("Same order and shape as the Canva template")
@@ -97,7 +132,7 @@ with tab_vac:
                 file_name=f"{fname}.json", mime="application/json")
 
 # -------------------------------------------------------------------- New matches --
-with tab_matches:
+elif page == PAGE_MATCHES:
     matches = db.load_matches(user)
     if matches is None:
         st.info("No matches yet. Run `notebooks/04_find_vacancies` (or schedule it daily): it fetches DOU / Djinni, "
@@ -121,9 +156,11 @@ with tab_matches:
                 if gaps:
                     c1.caption("⚠️ gaps: " + " · ".join(gaps))
                 c2.metric("Fit", f"{m['score']}/10")
+                c2.button("✍️ Tailor my CV", key=f"tailor_{m['url']}", on_click=open_in_tailor, args=(m,),
+                          use_container_width=True)
 
 # ----------------------------------------------------------------------- Settings --
-with tab_settings:
+else:
     st.subheader("Job-search preferences")
     st.caption("Saved per user. Used to filter and score vacancies and to pick the model for the agent.")
     if st.session_state.get("prefs_error"):

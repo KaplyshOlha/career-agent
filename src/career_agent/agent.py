@@ -285,7 +285,7 @@ def review_bullets(vacancy_text: str, req: dict, selected: list[dict], bank_by_i
     return final, log
 
 
-def render_markdown(out: dict, bank: list[dict]) -> str:
+def render_markdown(out: dict, bank: list[dict], show_gaps: bool = True) -> str:
     bank_by_id = {r["id"]: r for r in bank}
     req, res = out["requirements"], out["result"]
     md = [f"## {req.get('title', 'Vacancy')} — {req.get('company', '')}",
@@ -304,7 +304,7 @@ def render_markdown(out: dict, bank: list[dict]) -> str:
         md.append(f"- {s.get('bullet')}  \n  _{' · '.join(tags)}_")
     if res.get("drop"):
         md += ["", "### Remove for this vacancy"] + [f"- [{d.get('id')}] {d.get('reason')}" for d in res["drop"]]
-    if res.get("gaps"):
+    if show_gaps and res.get("gaps"):
         md += ["", "### Gaps (not in the bank)"] + \
               [f"- **{g.get('requirement')}** — {g.get('note', '')}" for g in res["gaps"]]
     restored_ids = {x["id"] for x in res.get("selected", []) if x.get("restored")}
