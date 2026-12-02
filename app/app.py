@@ -4,6 +4,8 @@ Tabs:
   • Paste vacancy — tailor the experience bank to a vacancy (same agent as notebooks/02_tailor_cv)
   • New matches   — vacancies scored by the daily job (notebooks/04_find_vacancies);
                     "Tailor my CV" on a match opens Paste vacancy with its text filled in
+  • Experience bank — upload / paste your own bank (JSON), validated and stored per user
+                      in workspace.career_agent.user_banks; falls back to the shared experience_bank
   • Settings      — per-user job-search preferences, stored in workspace.career_agent.preferences
 """
 import json
@@ -16,6 +18,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
 import db  # noqa: E402
+from career_agent.bank import normalize, problems  # noqa: E402
+from career_agent.config import SAMPLE_BANK_PATH  # noqa: E402
 from career_agent.agent import build_cv_layout, render_cv_text, render_markdown, tailor_to_vacancy  # noqa: E402
 from career_agent.llm import PROVIDERS  # noqa: E402
 
@@ -31,8 +35,8 @@ def current_user() -> str:
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def cached_bank() -> list[dict]:
-    return db.load_bank()
+def cached_bank(user_email: str) -> tuple[list[dict], str]:
+    return db.load_bank(user_email)
 
 
 def lines(text: str) -> list[str]:
@@ -50,13 +54,14 @@ if "prefs" not in st.session_state:
 prefs = st.session_state.prefs
 
 st.title("🧭 Career Agent")
-st.caption(f"Signed in as **{user}** · experience bank: `{db.BANK_TABLE}`")
+st.caption(f"Signed in as **{user}**")
 
 # st.tabs can't be switched from code, so pages are a horizontal radio bound to session_state:
 # the "Tailor my CV" button on a match sets the page and the vacancy text before the rerun.
-PAGE_VAC, PAGE_MATCHES, PAGE_SETTINGS = "📝 Paste vacancy", "🔔 New matches", "⚙️ Settings"
+PAGE_VAC, PAGE_MATCHES, PAGE_BANK, PAGE_SETTINGS = (
+    "📝 Paste vacancy", "🔔 New matches", "📚 Experience bank", "⚙️ Settings")
 st.session_state.setdefault("page", PAGE_VAC)
-page = st.radio("Page", [PAGE_VAC, PAGE_MATCHES, PAGE_SETTINGS], key="page",
+page = st.radio("Page", [PAGE_VAC, PAGE_MATCHES, PAGE_BANK, PAGE_SETTINGS], key="page",
                 horizontal=True, label_visibility="collapsed")
 st.divider()
 
@@ -98,7 +103,7 @@ if page == PAGE_VAC:
     if st.button("Tailor my CV", type="primary", disabled=not vacancy.strip()):
         try:
             with st.spinner("Loading experience bank…"):
-                bank = cached_bank()
+                bank, _ = cached_bank(user)
             with st.spinner("Agent at work: requirements → selection → recruiter review (≈30–60 s)…"):
                 out = tailor_to_vacancy(vacancy, bank, llm=provider, model=model)
                 layout = build_cv_layout(out, bank, vacancy)
@@ -158,6 +163,79 @@ elif page == PAGE_MATCHES:
                 c2.metric("Fit", f"{m['score']}/10")
                 c2.button("✍️ Tailor my CV", key=f"tailor_{m['url']}", on_click=open_in_tailor, args=(m,),
                           use_container_width=True)
+
+# ---------------------------------------------------------------- Experience bank --
+elif page == PAGE_BANK:
+    st.subheader("Your experience bank")
+    st.caption("One item = one achievement (STAR). The agent only uses facts from here. "
+               "Your uploaded bank is private to your account and used by the app and the daily job.")
+    try:
+        current, source = cached_bank(user)
+    except Exception as e:
+        current, source = [], "error"
+        st.warning(f"Could not load the bank: `{str(e)[:300]}`")
+    own = source == "uploaded"
+    st.info(f"Now using: **{'your uploaded bank' if own else 'the shared bank `' + db.BANK_TABLE + '`'}** "
+            f"· {len(current)} items")
+
+    c1, c2, c3 = st.columns(3)
+    c1.download_button("⬇️ Download current bank", json.dumps(current, ensure_ascii=False, indent=2, default=str),
+                       file_name="experience_bank.json", mime="application/json", disabled=not own,
+                       help="Your uploaded bank: edit it locally and upload it back. "
+                            "The shared bank is not downloadable from the app.")
+    with open(SAMPLE_BANK_PATH, encoding="utf-8") as f:
+        c2.download_button("⬇️ Download template (sample)", f.read(),
+                           file_name="experience_bank.sample.json", mime="application/json")
+    if own and c3.button("🗑️ Delete my uploaded bank", help="Go back to the shared bank"):
+        try:
+            db.delete_user_bank(user)
+            cached_bank.clear()
+            st.session_state.pop("last", None)
+            st.rerun()
+        except Exception as e:
+            st.error(f"Could not delete: {e}")
+
+    st.markdown("#### Upload or paste")
+    up = st.file_uploader("JSON file (array of items)", type=["json"])
+    pasted = st.text_area("…or paste JSON here", height=200, placeholder='[{"id": "ACM-01", "type": "work", ...}]')
+    raw = up.getvalue().decode("utf-8-sig") if up else pasted.strip()
+
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict) and isinstance(parsed.get("items"), list):
+                parsed = parsed["items"]
+            errs = problems(parsed)
+        except json.JSONDecodeError as e:
+            parsed, errs = None, [f"Not valid JSON: {e}"]
+        if errs:
+            st.error("Fix these before saving:\n\n" + "\n".join(f"- {x}" for x in errs))
+        else:
+            items = normalize(parsed)
+            new_ids = {i["id"] for i in items}
+            old_ids = {i.get("id") for i in current}
+            st.success(f"✅ Valid: {len(items)} items · {len(new_ids - old_ids)} new, "
+                       f"{len(old_ids - new_ids)} removed vs. what you use now")
+            st.dataframe([{k: i[k] for k in ("id", "type", "role", "company", "period", "action", "cv_bullet")}
+                          for i in items], use_container_width=True, hide_index=True)
+            if st.button("💾 Save as my experience bank", type="primary"):
+                try:
+                    db.save_user_bank(user, items)
+                    cached_bank.clear()
+                    st.session_state.pop("last", None)  # old CV was built from the previous bank
+                    st.success("Saved ✅ The agent and the daily job will use this bank.")
+                except Exception as e:
+                    st.error(f"Could not save: {e}\n\nRun `notebooks/03_app_setup` to create "
+                             f"`{db.USER_BANKS_TABLE}` and grant access.")
+
+    with st.expander("Item fields"):
+        st.markdown(
+            "- **required**: `id` (unique), `action`\n"
+            "- `type`: work / project / education / …; education needs `coursework` (list)\n"
+            "- `role`, `company`, `title`, `period`, `domain`, `context`, `result_metric`, `raw_text`, `source`\n"
+            "- `skills`: list of strings\n"
+            "- `cv_bullet`: your approved one-line bullet, ≤ 90 chars (required if `pin` or `summary` is true)\n"
+            "- `pin`: always include · `summary`: goes to the summary block")
 
 # ----------------------------------------------------------------------- Settings --
 else:

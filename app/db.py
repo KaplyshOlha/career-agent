@@ -7,9 +7,11 @@ from databricks import sql
 from databricks.sdk.core import Config
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+from career_agent.bank import normalize  # noqa: E402
 from career_agent.config import default_prefs as config_default_prefs, table  # noqa: E402
 
 BANK_TABLE = table("experience_bank")
+USER_BANKS_TABLE = table("user_banks")
 PREFS_TABLE = table("preferences")
 MATCHES_TABLE = table("matches")
 VACANCIES_TABLE = table("vacancies")
@@ -46,11 +48,50 @@ def as_list(v) -> list:
     return [str(x) for x in list(v) if x is not None]
 
 
-def load_bank() -> list[dict]:
+def load_shared_bank() -> list[dict]:
     rows = query(f"SELECT * FROM {BANK_TABLE}")
     for r in rows:
         r["skills"] = as_list(r.get("skills"))
+        if "coursework" in r:
+            r["coursework"] = as_list(r.get("coursework"))
     return rows
+
+
+def get_user_bank(user_email: str) -> dict | None:
+    """{'items': [...], 'updated_at': ...} if this user uploaded a bank, else None
+    (also None if the user_banks table doesn't exist yet)."""
+    try:
+        rows = query(f"SELECT bank, updated_at FROM {USER_BANKS_TABLE} WHERE user_email = :email",
+                     {"email": user_email})
+    except Exception:
+        return None
+    if not rows:
+        return None
+    return {"items": normalize(json.loads(rows[0]["bank"])), "updated_at": rows[0]["updated_at"]}
+
+
+def load_bank(user_email: str) -> tuple[list[dict], str]:
+    """(items, source): the user's own uploaded bank, else the shared experience_bank table."""
+    own = get_user_bank(user_email)
+    if own:
+        return own["items"], "uploaded"
+    return load_shared_bank(), "shared"
+
+
+def save_user_bank(user_email: str, items: list[dict]) -> None:
+    query(
+        f"""MERGE INTO {USER_BANKS_TABLE} t
+            USING (SELECT :email AS user_email, :bank AS bank) s
+            ON t.user_email = s.user_email
+            WHEN MATCHED THEN UPDATE SET bank = s.bank, updated_at = current_timestamp()
+            WHEN NOT MATCHED THEN INSERT (user_email, bank, updated_at)
+                                  VALUES (s.user_email, s.bank, current_timestamp())""",
+        {"email": user_email, "bank": json.dumps(items, ensure_ascii=False)},
+    )
+
+
+def delete_user_bank(user_email: str) -> None:
+    query(f"DELETE FROM {USER_BANKS_TABLE} WHERE user_email = :email", {"email": user_email})
 
 
 # ---------------------------------------------------------------- preferences --

@@ -36,13 +36,13 @@ src/career_agent/
     agent.py                   vacancy → experience agent + output validator
 app.yaml                       Databricks App entry point (Streamlit)
 app/
-    app.py                     tabs: Paste vacancy · New matches · Settings
+    app.py                     tabs: Paste vacancy · New matches · Experience bank · Settings
     db.py                      SQL warehouse access: bank, per-user preferences, matches
 notebooks/
     00_egress_test.ipynb          which external domains serverless can reach
     01_setup.ipynb                schema, volume, LLM endpoints check, bank → Delta
     02_tailor_cv.ipynb            paste a vacancy → tailored bullets, items to drop, gaps, CV layout
-    03_app_setup.ipynb            preferences table + grants for the app's service principal
+    03_app_setup.ipynb            preferences + user_banks tables, grants for the app's service principal
     04_find_vacancies.ipynb       daily job: DOU/Djinni RSS → prefilter → LLM fit score → matches (+ Telegram)
 config/feeds.yaml              RSS feeds to poll
 scripts/fetch_feeds.py         RSS snapshot for the GitHub Action fallback
@@ -85,7 +85,9 @@ falls back to `data/experience_bank.sample.json`, so the project runs end-to-end
 ## Databricks App (Streamlit UI)
 
 Tabs: **📝 Paste vacancy** (runs the agent, shows the report, CV layout and a JSON download for Canva) ·
-**🔔 New matches** (filled by the daily job — roadmap) · **⚙️ Settings** (per-user preferences: target roles,
+**🔔 New matches** (filled by the daily job) · **📚 Experience bank** (upload a JSON file or paste JSON;
+it is validated with the same rules as `bank.validate`, previewed, then saved per user in
+`workspace.career_agent.user_banks`; without an upload the shared `experience_bank` table is used) · **⚙️ Settings** (per-user preferences: target roles,
 level, remote/cities, min salary, stop words, excluded industries, Telegram chat_id, LLM provider/model).
 Each signed-in user gets their own settings row (keyed by the `X-Forwarded-Email` header) in
 `workspace.career_agent.preferences`.
@@ -96,7 +98,7 @@ Deploy (Free Edition allows 1 app; it stops after 24 h — start it again before
 2. In the app's **Resources**, add:
    - *SQL warehouse* (the Serverless Starter Warehouse), permission **Can use**, key **`sql-warehouse`**;
    - *Serving endpoint* `databricks-llama-4-maverick` (or the model you use), permission **Can query**.
-3. Run `notebooks/03_app_setup.ipynb` — creates the `preferences` table and grants the app's
+3. Run `notebooks/03_app_setup.ipynb` — creates the `preferences` and `user_banks` tables and grants the app's
    service principal `USE CATALOG` + `USE SCHEMA, SELECT, MODIFY` on `workspace.career_agent`.
 4. App page → **Deploy** → source code path = this Git folder (e.g. `/Workspace/Users/<you>/career-agent`).
 5. Open the app URL.
