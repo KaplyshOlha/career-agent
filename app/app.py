@@ -112,7 +112,7 @@ if page == PAGE_VAC:
         res = out["result"]
         c1, c2, c3 = st.columns(3)
         c1.metric("Fit score", f"{res.get('fit_score', '?')}/10")
-        c2.metric("Bullets", sum(len(e["bullets"]) for es in layout["sections"].values() for e in es))
+        c2.metric("Bullets", sum(len(e.get("bullets", [])) for es in layout["sections"].values() for e in es))
         c3.metric("Validation issues", len(out["issues"]))
         show_gaps(res)
 
