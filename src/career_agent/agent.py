@@ -21,6 +21,11 @@ def _as_list(v) -> list:
     return list(v)
 
 
+def _s(v) -> str:
+    """LLM JSON may contain null where we expect text ("bullet": null) -> treat as empty string."""
+    return "" if v is None else str(v)
+
+
 def format_item(r: dict) -> str:
     flags = [f for f in ("summary", "pin") if r.get(f)]
     lines = [f"[{r['id']}] ({r.get('type', '')}{', ' + ', '.join(flags) if flags else ''}) "
@@ -42,7 +47,7 @@ def format_bank(bank: list[dict]) -> str:
 
 
 def parse_json(text: str) -> dict:
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)  # Qwen3-style reasoning
+    text = re.sub(r"<think>.*?</think>", "", _s(text), flags=re.S)  # Qwen3-style reasoning
     text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M)
     start, end = text.find("{"), text.rfind("}")
     if start == -1 or end == -1:
@@ -99,10 +104,10 @@ def validate_output(result: dict, bank_by_id: dict) -> list[str]:
             continue
         src = bank_by_id[rid]
         src_text = " ".join(str(src.get(k, "")) for k in ["title", "company", "period", *PROMPT_FIELDS])
-        extra = _unsupported_numbers(item.get("bullet", ""), src_text)
+        extra = _unsupported_numbers(_s(item.get("bullet")), src_text)
         if extra:
             issues.append(f"[{rid}] numbers not in source: {sorted(extra)} -> {item['bullet']}")
-        n = len(item.get("bullet", ""))
+        n = len(_s(item.get("bullet")))
         if n > MAX_BULLET_CHARS:
             issues.append(f"[{rid}] bullet is {n} chars, longer than {MAX_BULLET_CHARS} (won't fit one CV line)")
         elif n < MIN_BULLET_CHARS:
@@ -157,7 +162,7 @@ def tailor_to_vacancy(vacancy_text: str, bank: list[dict], llm: str = "databrick
 def shorten_bullets(selected: list[dict], llm: str = "databricks", model: str | None = None) -> list[dict]:
     """Ask the model to shorten bullets longer than MAX_BULLET_CHARS; keep the original
     unless the short version fits the line and keeps every number of the original."""
-    long_idx = [i for i, s in enumerate(selected) if len(s.get("bullet", "")) > MAX_BULLET_CHARS]
+    long_idx = [i for i, s in enumerate(selected) if len(_s(s.get("bullet"))) > MAX_BULLET_CHARS]
     if not long_idx:
         return selected
     payload = "\n".join(
@@ -178,7 +183,7 @@ def shorten_bullets(selected: list[dict], llm: str = "databricks", model: str | 
             continue
         if i not in long_idx:
             continue
-        new = _ID_TAG.sub("", r.get("bullet", "")).strip().rstrip(".")
+        new = _ID_TAG.sub("", _s(r.get("bullet"))).strip().rstrip(".")
         if MIN_BULLET_CHARS <= len(new) <= MAX_BULLET_CHARS and _numbers(out[i]["bullet"]) <= _numbers(new):
             out[i] = {**out[i], "bullet": new, "shortened_from": out[i]["bullet"]}
     return out
@@ -187,7 +192,7 @@ def shorten_bullets(selected: list[dict], llm: str = "databricks", model: str | 
 def _fallback_to_approved(s: dict, bank_by_id: dict) -> dict:
     """A bullet that is still too long is replaced by the item's approved one-line bullet."""
     approved = bank_by_id.get(s.get("id"), {}).get("cv_bullet")
-    if approved and len(s.get("bullet", "")) > MAX_BULLET_CHARS:
+    if approved and len(_s(s.get("bullet"))) > MAX_BULLET_CHARS:
         return {**s, "bullet": approved, "approved_fallback": True}
     return s
 
@@ -211,8 +216,10 @@ def _check_coursework(picked, bank: list[dict]) -> tuple[list[str], list[str]]:
 def _clean(selected: list[dict], bank_by_id: dict) -> list[dict]:
     """Strip id tags the model may put into bullet text; drop non-CV item types."""
     out = []
-    for it in selected:
-        it["bullet"] = _ID_TAG.sub("", it.get("bullet", "")).strip().rstrip(".")
+    for it in selected or []:
+        if not isinstance(it, dict):
+            continue
+        it["bullet"] = _ID_TAG.sub("", _s(it.get("bullet"))).strip().rstrip(".")
         if bank_by_id.get(it.get("id"), {}).get("type") not in NON_BULLET_TYPES and it["bullet"]:
             out.append(it)
     return out
@@ -257,7 +264,7 @@ def review_bullets(vacancy_text: str, req: dict, selected: list[dict], bank_by_i
             dropped.append({**s, "value": value})
             continue
         if r.get("action") == "rewrite" and r.get("bullet"):
-            new = _ID_TAG.sub("", r["bullet"]).strip().rstrip(".")
+            new = _ID_TAG.sub("", _s(r["bullet"])).strip().rstrip(".")
             if _accept_rewrite(s["bullet"], new):
                 s = {**s, "bullet": new, "rewritten": True}
             else:
